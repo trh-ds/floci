@@ -8,6 +8,29 @@ import io.github.hectorvent.floci.services.apigatewayv2.ApiGatewayV2Service;
 import io.github.hectorvent.floci.services.autoscaling.AutoScalingService;
 import io.github.hectorvent.floci.services.batch.BatchService;
 import io.github.hectorvent.floci.services.cloudformation.provisioners.CfnDynamicReferences;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.ApiGatewayAccountCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.AutoScalingLifecycleHookCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.CdkMetadataCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.CloudWatchCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2LaunchTemplateCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2NetworkAclCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2SecurityGroupRuleCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2VpcCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2VpcEndpointCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.Ec2VpcGatewayAttachmentCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.EcrCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.EcsCapacityCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.FirehoseCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.IamRoleCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.KinesisCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.KmsCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.LambdaAddressingCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.LambdaVersionAliasCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.LogsCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.PipesCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.S3CfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.SnsCfnProvisioner;
+import io.github.hectorvent.floci.services.cloudformation.provisioners.SsmCfnProvisioner;
 import io.github.hectorvent.floci.services.cloudformation.provisioners.CfnResourceProvisioner;
 import io.github.hectorvent.floci.services.cloudformation.provisioners.CloudFormationResourceRegistry;
 import io.github.hectorvent.floci.services.cloudfront.CloudFrontService;
@@ -36,6 +59,7 @@ import io.github.hectorvent.floci.services.sns.SnsService;
 import io.github.hectorvent.floci.services.ssm.SsmService;
 import io.github.hectorvent.floci.services.stepfunctions.StepFunctionsService;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -97,18 +121,92 @@ final class CfnProvisionerFixture {
         private DocDbService docDbService;
         private CloudFrontService cloudFrontService;
         private CloudFormationResourceRegistry resourceRegistry;
+        private boolean registryChosenByTest;
         private CfnDynamicReferences dynamicReferences;
         private EmulatorConfig config;
 
         private Builder() {
             this.objectMapper = new ObjectMapper();
-            this.resourceRegistry = new CloudFormationResourceRegistry(List.of());
         }
 
-        /** Registers extracted provisioners, the way production CDI discovery would. */
+        /**
+         * Registers an explicit provisioner set, replacing the ones inferred from the named
+         * services. Needed only for a provisioner this fixture cannot build itself, such as one
+         * taking collaborators beyond a single service.
+         */
         public Builder provisioners(CfnResourceProvisioner... provisioners) {
             this.resourceRegistry = new CloudFormationResourceRegistry(Arrays.asList(provisioners));
+            this.registryChosenByTest = true;
             return this;
+        }
+
+        /**
+         * The provisioners CDI would discover for the services this test named.
+         *
+         * <p>Inferring these is what keeps a test honest across a migration. A test that names a
+         * service and provisions one of its types used to keep passing when that type moved to a
+         * provisioner: the empty registry sent it to the dispatcher's stub arm, which reports
+         * CREATE_COMPLETE with a synthetic id, so the assertions ran against nothing. Wiring the
+         * provisioner from the service means the test follows the type instead.
+         */
+        private List<CfnResourceProvisioner> inferredProvisioners() {
+            List<CfnResourceProvisioner> discovered = new ArrayList<>();
+            discovered.add(new CdkMetadataCfnProvisioner());
+            if (s3Service != null) {
+                discovered.add(new S3CfnProvisioner(s3Service));
+            }
+            if (snsService != null) {
+                discovered.add(new SnsCfnProvisioner(snsService));
+            }
+            if (ssmService != null) {
+                discovered.add(new SsmCfnProvisioner(ssmService));
+            }
+            if (kmsService != null) {
+                discovered.add(new KmsCfnProvisioner(kmsService));
+            }
+            if (ecrService != null) {
+                discovered.add(new EcrCfnProvisioner(ecrService));
+            }
+            if (pipesService != null) {
+                discovered.add(new PipesCfnProvisioner(pipesService));
+            }
+            if (firehoseService != null) {
+                discovered.add(new FirehoseCfnProvisioner(firehoseService));
+            }
+            if (logsService != null) {
+                discovered.add(new LogsCfnProvisioner(logsService));
+            }
+            if (kinesisService != null) {
+                discovered.add(new KinesisCfnProvisioner(kinesisService));
+            }
+            if (cloudWatchMetricsService != null) {
+                discovered.add(new CloudWatchCfnProvisioner(cloudWatchMetricsService));
+            }
+            if (iamService != null) {
+                discovered.add(new IamRoleCfnProvisioner(iamService));
+            }
+            if (ecsService != null) {
+                discovered.add(new EcsCapacityCfnProvisioner(ecsService));
+            }
+            if (apiGatewayService != null) {
+                discovered.add(new ApiGatewayAccountCfnProvisioner(apiGatewayService));
+            }
+            if (autoScalingService != null) {
+                discovered.add(new AutoScalingLifecycleHookCfnProvisioner(autoScalingService));
+            }
+            if (lambdaService != null) {
+                discovered.add(new LambdaAddressingCfnProvisioner(lambdaService));
+                discovered.add(new LambdaVersionAliasCfnProvisioner(lambdaService));
+            }
+            if (ec2Service != null) {
+                discovered.add(new Ec2VpcCfnProvisioner(ec2Service));
+                discovered.add(new Ec2VpcEndpointCfnProvisioner(ec2Service));
+                discovered.add(new Ec2VpcGatewayAttachmentCfnProvisioner(ec2Service));
+                discovered.add(new Ec2NetworkAclCfnProvisioner(ec2Service));
+                discovered.add(new Ec2SecurityGroupRuleCfnProvisioner(ec2Service));
+                discovered.add(new Ec2LaunchTemplateCfnProvisioner(ec2Service));
+            }
+            return discovered;
         }
 
         public Builder s3(S3Service v) {
@@ -273,6 +371,7 @@ final class CfnProvisionerFixture {
 
         public Builder registry(CloudFormationResourceRegistry v) {
             this.resourceRegistry = v;
+            this.registryChosenByTest = true;
             return this;
         }
 
@@ -286,7 +385,17 @@ final class CfnProvisionerFixture {
             return this;
         }
 
+        /** The registry {@link #build()} would use: explicit if the test chose one, else inferred. */
+        CloudFormationResourceRegistry buildRegistry() {
+            return registryChosenByTest
+                    ? resourceRegistry
+                    : new CloudFormationResourceRegistry(inferredProvisioners());
+        }
+
         public CloudFormationResourceProvisioner build() {
+            if (!registryChosenByTest) {
+                resourceRegistry = buildRegistry();
+            }
             if (dynamicReferences == null) {
                 // Wire it from the services already named, the way CDI does in production, so a
                 // test resolving {{resolve:ssm:...}} or {{resolve:secretsmanager:...}} does not
